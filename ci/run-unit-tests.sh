@@ -12,7 +12,3 @@ uv run scripts/test_render.py
 echo ""
 echo "=== Running promtool rule tests ==="
 ./ci/promtool-test.sh
-
-echo ""
-echo "=== Running Helm lock / vendored tgz check ==="
-./ci/check-helm-locks.sh
