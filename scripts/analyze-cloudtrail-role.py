@@ -257,6 +257,14 @@ def main() -> int:
     if args.all_regions == bool(args.region):
         parser.error("specify exactly one of --all-regions or one or more --region values")
 
+    print(f"Role: {args.role_arn}", file=sys.stderr, flush=True)
+    print(
+        f"Window (UTC): {args.start_time.isoformat()} through {args.end_time.isoformat()}",
+        file=sys.stderr,
+        flush=True,
+    )
+    print("Discovering regions..." if args.all_regions else "Preparing requested regions...",
+          file=sys.stderr, flush=True)
     try:
         regions = get_regions(args)
     except (RuntimeError, OSError) as exc:
@@ -265,6 +273,7 @@ def main() -> int:
     if not regions:
         print("No enabled regions to query", file=sys.stderr)
         return 1
+    print(f"Regions to query ({len(regions)}): {', '.join(regions)}", file=sys.stderr, flush=True)
 
     output_dir: Path = args.output_dir
     report_path = output_dir / "report.json"
@@ -275,9 +284,14 @@ def main() -> int:
 
     matched: list[tuple[str, dict[str, Any]]] = []
     region_errors: dict[str, str] = {}
-    for region in regions:
+    for index, region in enumerate(regions, start=1):
+        print(f"[{index}/{len(regions)}] Querying CloudTrail Event History in {region}...",
+              file=sys.stderr, flush=True)
         try:
             wrappers = lookup_events(region, args.start_time, args.end_time, args.profile)
+            print(f"[{index}/{len(regions)}] Retrieved {len(wrappers)} event records; matching role sessions...",
+                  file=sys.stderr, flush=True)
+            matched_before = len(matched)
             for wrapper in wrappers:
                 try:
                     event = json.loads(wrapper.get("CloudTrailEvent", "{}"))
@@ -285,17 +299,21 @@ def main() -> int:
                     continue
                 if session_issuer_arn(event) == args.role_arn:
                     matched.append((region, wrapper))
-            print(f"{region}: scanned {len(wrappers)} CloudTrail events", file=sys.stderr)
+            print(f"[{index}/{len(regions)}] Matched {len(matched) - matched_before} role events in {region}.",
+                  file=sys.stderr, flush=True)
         except (RuntimeError, OSError) as exc:
             region_errors[region] = str(exc)
-            print(f"{region}: ERROR: {exc}", file=sys.stderr)
+            print(f"[{index}/{len(regions)}] ERROR in {region}: {exc}",
+                  file=sys.stderr, flush=True)
 
+    print(f"Summarizing {len(matched)} matched events...", file=sys.stderr, flush=True)
     report, draft = make_report(args.role_arn, args.start_time, args.end_time,
                                 matched, regions, region_errors)
     output_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Writing report files to {output_dir}...", file=sys.stderr, flush=True)
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     policy_path.write_text(json.dumps(draft, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"Wrote {report_path} and {policy_path}", file=sys.stderr)
+    print(f"Done. Wrote {report_path} and {policy_path}", file=sys.stderr, flush=True)
     return 2 if region_errors else 0
 
 
