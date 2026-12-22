@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,15 @@ def parse_time(value: str) -> datetime:
     if parsed.tzinfo is None:
         raise argparse.ArgumentTypeError("timestamps must include a timezone, e.g. Z")
     return parsed.astimezone(timezone.utc)
+
+
+def resolve_window(start: datetime | None, end: datetime | None,
+                   now: datetime | None = None) -> tuple[datetime, datetime]:
+    """Use the last seven days by default, preserving any explicit endpoint."""
+    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+    resolved_end = end or current
+    resolved_start = start or (resolved_end - timedelta(days=7))
+    return resolved_start, resolved_end
 
 
 def run_aws(args: list[str], profile: str | None = None) -> Any:
@@ -222,8 +231,8 @@ def make_report(role_arn: str, start: datetime, end: datetime,
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--role-arn", required=True, help="Exact IAM role ARN in the CloudTrail sessionIssuer")
-    parser.add_argument("--start-time", required=True, type=parse_time, help="Inclusive ISO-8601 start, e.g. 2026-12-20T00:00:00Z")
-    parser.add_argument("--end-time", required=True, type=parse_time, help="Inclusive ISO-8601 end, e.g. 2026-12-22T00:00:00Z")
+    parser.add_argument("--start-time", type=parse_time, help="Inclusive ISO-8601 start (default: 7 days before end time)")
+    parser.add_argument("--end-time", type=parse_time, help="Inclusive ISO-8601 end (default: now)")
     parser.add_argument("--region", action="append", default=[], help="Region to query; repeat for each region")
     parser.add_argument("--all-regions", action="store_true", help="Query every opted-in region (needs ec2:DescribeRegions)")
     parser.add_argument("--profile", help="AWS CLI profile to use")
@@ -242,6 +251,7 @@ def main() -> int:
     args = parser.parse_args()
     if not re.fullmatch(r"arn:[^:]+:iam::\d{12}:role/.+", args.role_arn):
         parser.error("--role-arn must be an IAM role ARN")
+    args.start_time, args.end_time = resolve_window(args.start_time, args.end_time)
     if args.start_time >= args.end_time:
         parser.error("--start-time must be before --end-time")
     if args.all_regions == bool(args.region):

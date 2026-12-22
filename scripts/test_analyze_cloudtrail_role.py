@@ -60,6 +60,22 @@ class AnalyzeCloudTrailRoleTest(unittest.TestCase):
         self.assertEqual(module.service_prefix("monitoring.amazonaws.com"), "cloudwatch")
         self.assertEqual(module.service_prefix("ec2.amazonaws.com"), "ec2")
 
+    def test_default_window_is_last_seven_days(self):
+        now = datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc)
+        start, end = module.resolve_window(None, None, now)
+        self.assertEqual(start, datetime(2026, 6, 3, 12, 0, tzinfo=timezone.utc))
+        self.assertEqual(end, now)
+
+    def test_explicit_window_endpoint_is_preserved(self):
+        now = datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc)
+        start, end = module.resolve_window(self.start, None, now)
+        self.assertEqual(start, self.start)
+        self.assertEqual(end, now)
+
+        start, end = module.resolve_window(None, self.end, now)
+        self.assertEqual(start, datetime(2026, 5, 26, tzinfo=timezone.utc))
+        self.assertEqual(end, self.end)
+
 
 if __name__ == "__main__":
     unittest.main()
